@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>星梦谷物语 · Star Dream Valley</title>
+<style>
+  :root { --wood:#8a5c33; --wood-d:#5f3719; --cream:#f5efe0; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background:#1a2416; min-height:100vh; display:flex; align-items:center; justify-content:center;
+    font-family:"Microsoft YaHei", "PingFang SC", sans-serif; overflow:hidden;
+  }
+  #wrap { position:relative; width:960px; max-width:100vw; }
+  canvas#game {
+    display:block; width:100%; image-rendering:pixelated; background:#000;
+    border:6px solid var(--wood-d); border-radius:8px;
+  }
+  /* ---------- HUD ---------- */
+  #hud-top {
+    position:absolute; top:12px; left:12px; right:12px; display:flex; gap:10px;
+    pointer-events:none; align-items:flex-start;
+  }
+  .hud-card {
+    background:rgba(40,26,12,.85); border:2px solid var(--wood); border-radius:8px;
+    color:var(--cream); padding:6px 12px; font-size:14px; display:flex; align-items:center; gap:6px;
+  }
+  #energy-bar { width:110px; height:10px; background:#3a2a16; border-radius:5px; overflow:hidden; }
+  #energy-fill { height:100%; width:100%; background:linear-gradient(90deg,#ffd54a,#ff9838); transition:width .2s; }
+  .spacer { flex:1; }
+  /* ---------- 工具栏 ---------- */
+  #toolbar-wrap { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); text-align:center; pointer-events:none; }
+  #tool-name { color:var(--cream); font-size:12px; text-shadow:0 1px 2px #000; margin-bottom:4px; }
+  #toolbar { display:flex; gap:4px; pointer-events:auto; }
+  .slot {
+    width:44px; height:44px; background:rgba(40,26,12,.85); border:2px solid var(--wood);
+    border-radius:6px; position:relative; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  }
+  .slot:hover { border-color:#ffd76e; }
+  .slot.sel { border-color:#ffd76e; background:rgba(90,60,25,.95); box-shadow:0 0 8px rgba(255,215,110,.5); }
+  .slot img { width:32px; height:32px; image-rendering:pixelated; }
+  .slot .key { position:absolute; top:1px; left:3px; font-size:9px; color:#c9b088; }
+  .slot .cnt { position:absolute; bottom:1px; right:3px; font-size:10px; color:#ffd76e; font-weight:bold; text-shadow:0 1px 1px #000; }
+  /* ---------- 提示 ---------- */
+  #toast {
+    position:absolute; top:64px; left:50%; transform:translateX(-50%);
+    background:rgba(40,26,12,.92); border:2px solid var(--wood); color:var(--cream);
+    padding:8px 18px; border-radius:20px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none;
+  }
+  #toast.show { opacity:1; }
+  /* ---------- 对话框 ---------- */
+  .dialog {
+    position:absolute; bottom:80px; left:50%; transform:translateX(-50%) translateY(10px);
+    width:520px; max-width:90%; background:rgba(40,26,12,.95); border:3px solid var(--wood);
+    border-radius:10px; color:var(--cream); padding:14px 18px; opacity:0; pointer-events:none; transition:.25s;
+  }
+  .dialog.show { opacity:1; pointer-events:auto; transform:translateX(-50%) translateY(0); }
+  #dlg-name { color:#ffd76e; font-weight:bold; margin-bottom:6px; }
+  #dlg-text { font-size:15px; line-height:1.6; margin-bottom:10px; }
+  #dlg-btns { display:flex; gap:8px; }
+  button {
+    background:var(--wood); color:var(--cream); border:2px solid #c99b6a; border-radius:6px;
+    padding:6px 14px; font-size:14px; cursor:pointer; font-family:inherit;
+  }
+  button:hover { background:#a97845; }
+  /* ---------- 面板 ---------- */
+  .panel {
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%) scale(.95);
+    width:460px; max-width:92%; max-height:80%; overflow:auto;
+    background:rgba(40,26,12,.97); border:3px solid var(--wood); border-radius:12px;
+    color:var(--cream); padding:18px 20px; opacity:0; pointer-events:none; transition:.2s;
+  }
+  .panel.show { opacity:1; pointer-events:auto; transform:translate(-50%,-50%) scale(1); }
+  .panel h3 { color:#ffd76e; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; }
+  .close-btn { padding:2px 10px; font-size:13px; }
+  .shop-row { display:flex; align-items:center; gap:10px; padding:8px 4px; border-bottom:1px dashed #6b4a28; }
+  .shop-row img { width:32px; height:32px; image-rendering:pixelated; }
+  .shop-info { flex:1; } .shop-info b { display:block; } .shop-info i { font-size:12px; color:#c9b088; font-style:normal; }
+  .inv-item { display:flex; align-items:center; gap:10px; padding:6px 4px; font-size:15px; }
+  .inv-item img { width:28px; height:28px; image-rendering:pixelated; }
+  .inv-item i { color:#c9b088; font-style:normal; font-size:12px; margin-left:auto; }
+  .dim { color:#a08a68; font-size:14px; }
+  #help-panel li { margin:6px 0 6px 18px; font-size:14px; line-height:1.5; }
+  #help-panel kbd { background:#5f4526; padding:1px 7px; border-radius:4px; border:1px solid #8a6a40; font-size:12px; }
+  /* ---------- 睡觉过场 ---------- */
+  #fade {
+    position:absolute; inset:6px; background:#000; border-radius:4px; opacity:0;
+    transition:opacity .8s; pointer-events:none; display:flex; align-items:center; justify-content:center;
+  }
+  #fade span { color:var(--cream); font-size:20px; letter-spacing:4px; }
+  /* ---------- 标题画面 ---------- */
+  #title-screen {
+    position:absolute; inset:6px; border-radius:4px; z-index:10; transition:opacity .6s;
+    background:linear-gradient(180deg,#8ec9e8 0%,#bfe3a8 55%,#4f9e3f 55.2%,#3d7d31 100%);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px;
+  }
+  #title-screen h1 {
+    font-size:52px; color:#fff; letter-spacing:8px;
+    text-shadow:3px 3px 0 #b04a3a, 6px 6px 0 rgba(0,0,0,.25);
+  }
+  #title-screen .sub { color:#2e5423; font-size:15px; letter-spacing:3px; margin-top:-8px; }
+  #title-screen button { font-size:18px; padding:10px 36px; box-shadow:0 4px 0 var(--wood-d); }
+  #title-screen button:active { transform:translateY(3px); box-shadow:0 1px 0 var(--wood-d); }
+  #title-screen .credit { position:absolute; bottom:14px; color:rgba(255,255,255,.85); font-size:12px; text-shadow:0 1px 2px rgba(0,0,0,.4); }
+  #title-sun { position:absolute; top:36px; right:70px; width:64px; height:64px; border-radius:50%;
+    background:radial-gradient(circle,#fff7c0,#ffd54a 70%); box-shadow:0 0 40px #ffd54a; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="640"></canvas>
+
+  <!-- HUD -->
+  <div id="hud-top">
+    <div class="hud-card">📅 <span id="date">春 · 第 1 天</span></div>
+    <div class="hud-card">🕐 <span id="clock">06:00</span></div>
+    <div class="spacer"></div>
+    <div class="hud-card">⚡ <div id="energy-bar"><div id="energy-fill"></div></div> <span id="water-txt">💧20</span></div>
+    <div class="hud-card">🪙 <span id="money">500</span></div>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="toolbar-wrap">
+    <div id="tool-name">锄头</div>
+    <div id="toolbar"></div>
+  </div>
+
+  <!-- 对话框 -->
+  <div class="dialog" id="dialog">
+    <div id="dlg-name"></div>
+    <div id="dlg-text"></div>
+    <div id="dlg-btns"></div>
+  </div>
+
+  <!-- 商店 -->
+  <div class="panel" id="shop-panel">
+    <h3>🛒 艾米的种子铺 <button class="close-btn">关闭</button></h3>
+    <div id="shop-list"></div>
+  </div>
+
+  <!-- 背包 -->
+  <div class="panel" id="inv-panel">
+    <h3>🎒 背包 <button class="close-btn">关闭</button></h3>
+    <div id="inv-items"></div>
+    <p class="dim" style="margin-top:10px">把收成拿到家旁边的出货箱（按 E）就能卖钱。</p>
+  </div>
+
+  <!-- 帮助 -->
+  <div class="panel" id="help-panel">
+    <h3>📖 操作说明 <button class="close-btn">关闭</button></h3>
+    <ul>
+      <li><kbd>W A S D</kbd> / <kbd>方向键</kbd> 移动</li>
+      <li><kbd>1</kbd>–<kbd>9</kbd> 或点击工具栏 选择工具/种子</li>
+      <li><kbd>E</kbd> / <kbd>空格</kbd> / 点击相邻格 —— 使用工具、对话、收获、开门</li>
+      <li><kbd>I</kbd> 背包 · <kbd>H</kbd> 帮助 · <kbd>M</kbd> 静音</li>
+      <li>🌱 玩法：锄头开垦 → 播种 → 每天浇水 → 成熟收获 → 出货箱卖钱 → 找艾米买更贵的种子</li>
+      <li>💧 水壶没水了去池塘边按 E 装水；🌲 斧头砍树得木材；🌿 镰刀割草得纤维</li>
+      <li>🛏️ 走到家门口按 E 睡觉进入第二天（自动存档）；凌晨 2 点会累倒哦</li>
+    </ul>
+  </div>
+
+  <!-- 睡觉过场 -->
+  <div id="fade"><span></span></div>
+
+  <!-- 标题画面 -->
+  <div id="title-screen">
+    <div id="title-sun"></div>
+    <h1>星梦谷物语</h1>
+    <div class="sub">STAR DREAM VALLEY · 一个致敬星露谷的网页农场小游戏</div>
+    <button id="btn-new">🌱 新的开始</button>
+    <button id="btn-continue" style="display:none">📂 继续游戏</button>
+    <div class="credit">素材·音乐·音效·语音 全部由代码实时生成 · 键盘操作 · Claude 制作</div>
+  </div>
+</div>
+
+<script src="js/sprites.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
