@@ -458,7 +458,27 @@ const Sprites = (() => {
   seedBag('seed_potato', '#a9824b');
   seedBag('seed_straw', '#e0304a');
   seedBag('seed_corn', '#ffd76e');
+  seedBag('seed_tomato', '#e84530');
   seedBag('seed_pump', '#e8781e');
+  // 番茄
+  fromMap('item_tomato', [
+    '................',
+    '......a.a.......',
+    '.....aaaa.......',
+    '....bbabbb......',
+    '...bbbabbbb.....',
+    '...bbbbbbbb.....',
+    '...bbbbbbbb.....',
+    '...cbbbbbbc.....',
+    '....bbbbbb......',
+    '.....bbbb.......',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+  ], { a: '#4a9e3a', b: '#e84530', c: '#c22e1e' });
   // 收获物图标
   fromMap('item_turnip', [
     '................',

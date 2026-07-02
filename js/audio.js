@@ -14,7 +14,11 @@ const Audio2 = (() => {
     bgmGain = ac.createGain(); bgmGain.gain.value = 0.35; bgmGain.connect(master);
     sfxGain = ac.createGain(); sfxGain.gain.value = 0.7; sfxGain.connect(master);
   }
-  function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.8; }
+  function setMuted(m) {
+    muted = m;
+    if (master) master.gain.value = m ? 0 : 0.8;
+    if (typeof refreshBGMVolume === 'function') refreshBGMVolume();
+  }
 
   /* ---------------- 基础合成器 ---------------- */
   const NOTE = {};
@@ -68,7 +72,35 @@ const Audio2 = (() => {
   };
   function sfx(name) { if (!ac || muted) return; try { SFX[name] && SFX[name](); } catch (e) { } }
 
-  /* ---------------- BGM 序列器 ---------------- */
+  /* ---------------- BGM：真实音乐文件（OpenGameArt，见 CREDITS.md）----------------
+   * 白天《Village》 migfus20 (CC-BY 4.0) · 夜晚《Contemplation》 Joth (CC0)
+   * 淡入淡出交叉切换 */
+  const tracks = {
+    day: new window.Audio('assets/audio/day.mp3'),
+    night: new window.Audio('assets/audio/night.mp3'),
+  };
+  Object.values(tracks).forEach(a => { a.loop = true; a.volume = 0; a.preload = 'auto'; });
+  let curTrack = null, fadeTimer = null;
+  function playBGM(which) {
+    if (curTrack === which) return;
+    curTrack = which;
+    const target = tracks[which] || null;
+    if (target) { target.play().catch(() => { }); }
+    clearInterval(fadeTimer);
+    fadeTimer = setInterval(() => {
+      let done = true;
+      for (const [k, a] of Object.entries(tracks)) {
+        const goal = (k === which && !muted) ? 0.55 : 0;
+        const dv = goal - a.volume;
+        if (Math.abs(dv) > 0.03) { a.volume += Math.sign(dv) * 0.03; done = false; }
+        else { a.volume = goal; if (goal === 0 && !a.paused) a.pause(); }
+      }
+      if (done) clearInterval(fadeTimer);
+    }, 100);
+  }
+  function refreshBGMVolume() { const w = curTrack; curTrack = null; playBGM(w); }
+
+  /* ---------------- （保留）旧芯片 BGM 序列器：已停用，仅存档参考 ---------------- */
   // 谱面：每步 1 个八分音符。m=主旋律(方波) h=和声(方波) b=贝斯(三角) d=鼓(1踩镲 2底鼓)
   // 白天主题《向阳的田垄》—— C 大调民谣，明快
   const SONG_DAY = {
@@ -128,7 +160,7 @@ const Audio2 = (() => {
       nextStep += dur;
     }
   }
-  function playBGM(which) { // 'day' | 'night' | null
+  function legacyChipBGM(which) { // 旧版芯片 BGM 入口（已停用）
     ensure();
     const song = which === 'day' ? SONG_DAY : which === 'night' ? SONG_NIGHT : null;
     if (curSong === song) return;

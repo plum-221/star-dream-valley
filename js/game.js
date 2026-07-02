@@ -1,42 +1,41 @@
 /* =========================================================
- * 星梦谷物语 · game.js
+ * 星梦谷物语 · game.js (v2 · LPC 素材版)
  * 主逻辑：地图 / 移动 / 工具 / 作物 / 昼夜 / 商店 / NPC / 存档
  * ========================================================= */
 (() => {
-  const T = Sprites.T;           // 16
-  const SCALE = 2;
+  const T = 32;                  // LPC 瓦片 32px
   const MW = 40, MH = 28;        // 地图尺寸（瓦片）
-  const VW = 480, VH = 320;      // 视口（世界像素）
+  const VW = 960, VH = 640;      // 视口（像素，30x20 瓦片）
   const cvs = document.getElementById('game');
   const ctx = cvs.getContext('2d');
   ctx.imageSmoothingEnabled = false;
 
   /* ---------------- 数据表 ---------------- */
   const CROPS = {
-    turnip: { name: '芜菁',   seed: 20, sell: 42,  days: 2 },
-    potato: { name: '土豆',   seed: 30, sell: 68,  days: 3 },
-    straw:  { name: '草莓',   seed: 50, sell: 105, days: 4 },
-    corn:   { name: '玉米',   seed: 45, sell: 92,  days: 4 },
-    pump:   { name: '南瓜',   seed: 65, sell: 160, days: 5 },
+    turnip: { name: '芜菁', seed: 20, sell: 42,  days: 2 },
+    potato: { name: '土豆', seed: 30, sell: 68,  days: 3 },
+    straw:  { name: '草莓', seed: 50, sell: 105, days: 4 },
+    tomato: { name: '番茄', seed: 45, sell: 92,  days: 4 },
+    pump:   { name: '南瓜', seed: 65, sell: 160, days: 5 },
   };
   const ITEMS = {
-    wood:  { name: '木材', sell: 5,  icon: 'item_wood' },
-    fiber: { name: '纤维', sell: 3,  icon: 'item_fiber' },
-    turnip:{ name: '芜菁', sell: 42, icon: 'item_turnip' },
-    potato:{ name: '土豆', sell: 68, icon: 'item_potato' },
-    straw: { name: '草莓', sell: 105,icon: 'item_straw' },
-    corn:  { name: '玉米', sell: 92, icon: 'item_corn' },
-    pump:  { name: '南瓜', sell: 160,icon: 'item_pump' },
+    wood:   { name: '木材', sell: 5,   icon: 'item_wood' },
+    fiber:  { name: '纤维', sell: 3,   icon: 'item_fiber' },
+    turnip: { name: '芜菁', sell: 42,  icon: 'item_turnip' },
+    potato: { name: '土豆', sell: 68,  icon: 'item_potato' },
+    straw:  { name: '草莓', sell: 105, icon: 'item_straw' },
+    tomato: { name: '番茄', sell: 92,  icon: 'item_tomato' },
+    pump:   { name: '南瓜', sell: 160, icon: 'item_pump' },
   };
   const TOOLS = [
-    { id: 'hoe',    name: '锄头',   icon: 'icon_hoe',    energy: 2 },
-    { id: 'can',    name: '水壶',   icon: 'icon_can',    energy: 1 },
-    { id: 'scythe', name: '镰刀',   icon: 'icon_scythe', energy: 1 },
-    { id: 'axe',    name: '斧头',   icon: 'icon_axe',    energy: 3 },
+    { id: 'hoe',    name: '锄头', icon: 'icon_hoe',    energy: 2 },
+    { id: 'can',    name: '水壶', icon: 'icon_can',    energy: 1 },
+    { id: 'scythe', name: '镰刀', icon: 'icon_scythe', energy: 1 },
+    { id: 'axe',    name: '斧头', icon: 'icon_axe',    energy: 3 },
     { id: 'seed_turnip', name: '芜菁种子', icon: 'seed_turnip', crop: 'turnip' },
     { id: 'seed_potato', name: '土豆种子', icon: 'seed_potato', crop: 'potato' },
     { id: 'seed_straw',  name: '草莓种子', icon: 'seed_straw',  crop: 'straw' },
-    { id: 'seed_corn',   name: '玉米种子', icon: 'seed_corn',   crop: 'corn' },
+    { id: 'seed_tomato', name: '番茄种子', icon: 'seed_tomato', crop: 'tomato' },
     { id: 'seed_pump',   name: '南瓜种子', icon: 'seed_pump',   crop: 'pump' },
   ];
   const AMY_LINES = [
@@ -55,60 +54,111 @@
     money: 500, day: 1, hour: 6, min: 0,
     energy: 100, maxEnergy: 100, water: 20, maxWater: 20,
     tool: 0,
-    inv: { seed_turnip: 5, seed_potato: 0, seed_straw: 0, seed_corn: 0, seed_pump: 0, wood: 0, fiber: 0, turnip: 0, potato: 0, straw: 0, corn: 0, pump: 0 },
+    inv: { seed_turnip: 5, seed_potato: 0, seed_straw: 0, seed_tomato: 0, seed_pump: 0, wood: 0, fiber: 0, turnip: 0, potato: 0, straw: 0, tomato: 0, pump: 0 },
     farm: {},        // "x,y" -> {watered, crop:{type, age, wet}}
-    removed: [],     // 被清掉的物件 key
-    px: 12 * T, py: 8 * T,  // 玩家世界像素坐标（脚底中点）
+    removed: [],
+    px: 12 * T, py: 9 * T,
     dir: 0, sleeping: false, started: false,
   };
 
-  // 地形层
+  // 地形层：'grass' | 'water' | 'path'
   const tiles = [];
-  const rng = (() => { let s = 20260702; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; })();
-  for (let y = 0; y < MH; y++) {
-    tiles[y] = [];
-    for (let x = 0; x < MW; x++) tiles[y][x] = 'grass' + ((rng() * 4) | 0);
-  }
-  // 池塘（右下）
+  for (let y = 0; y < MH; y++) { tiles[y] = []; for (let x = 0; x < MW; x++) tiles[y][x] = 'grass'; }
+  // 池塘（右下椭圆）
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     const dx = (x - 33) / 5.2, dy = (y - 22) / 3.6;
     if (dx * dx + dy * dy < 1) tiles[y][x] = 'water';
   }
-  // 小路：门口向下 → 横向 → 通向商店
-  for (let y = 6; y <= 10; y++) tiles[y][5] = 'path';
+  // 小路：家门口向下 → 横向 → 通向商店
+  for (let y = 7; y <= 10; y++) tiles[y][5] = 'path';
   for (let x = 5; x <= 31; x++) tiles[10][x] = 'path';
   for (let y = 5; y <= 10; y++) tiles[y][31] = 'path';
 
   // 物件层
-  const objs = {};   // "x,y" -> {type, hp}
+  const objs = {};
   function addObj(x, y, type, hp) { objs[x + ',' + y] = { type, hp: hp || 0, x, y }; }
   // 边界树墙（2x2 一棵）
   for (let x = 0; x < MW - 1; x += 2) { addObj(x, 0, 'tree', 99); addObj(x, MH - 2, 'tree', 99); }
   for (let y = 2; y < MH - 2; y += 2) { addObj(0, y, 'tree', 99); addObj(MW - 2, y, 'tree', 99); }
-  // 农舍 5x4 @ (3,2)，门在 (5,5)
-  for (let y = 2; y <= 5; y++) for (let x = 3; x <= 7; x++) addObj(x, y, 'house');
-  objs['5,5'].type = 'door';
+  // 农舍 4x4 @ (3,3)，门在 (5,6)
+  for (let y = 3; y <= 6; y++) for (let x = 3; x <= 6; x++) addObj(x, y, 'house');
+  objs['5,6'].type = 'door';
   // 出货箱
-  addObj(9, 5, 'bin');
+  addObj(8, 6, 'bin');
   // 商店摊位 3x2 @ (30,3)
   for (let y = 3; y <= 4; y++) for (let x = 30; x <= 32; x++) addObj(x, y, 'stall');
-  // 散落树/石/草（避开路径、水、建筑与中心耕作区）
-  const spots = [[14,4],[20,5],[25,7],[10,16],[26,15],[8,22],[16,22],[36,10],[22,24],[30,18]];
-  spots.forEach(([x, y], i) => { if (!objs[x + ',' + y] && tiles[y][x].startsWith('grass')) addObj(x, y, i % 3 === 2 ? 'rock' : 'tree', 5); });
-  const weedSpots = [[13,7],[17,9],[21,12],[12,13],[24,9],[15,17],[19,19],[27,12],[9,12],[23,17],[11,20],[28,20],[33,14],[18,14],[25,20]];
-  weedSpots.forEach(([x, y]) => { if (!objs[x + ',' + y] && tiles[y][x].startsWith('grass')) addObj(x, y, 'weed'); });
-  const rockSpots = [[16,6],[22,20],[35,16],[13,23]];
-  rockSpots.forEach(([x, y]) => { if (!objs[x + ',' + y] && tiles[y][x].startsWith('grass')) addObj(x, y, 'rock'); });
+  // 散落树/石/草
+  const spots = [[14, 4], [20, 5], [25, 7], [10, 16], [26, 15], [8, 22], [16, 22], [36, 10], [22, 24], [30, 18]];
+  spots.forEach(([x, y], i) => { if (!objs[x + ',' + y] && tiles[y][x] === 'grass') addObj(x, y, i % 3 === 2 ? 'rock' : 'tree', 5); });
+  const weedSpots = [[13, 7], [17, 9], [21, 12], [12, 13], [24, 9], [15, 17], [19, 19], [27, 12], [9, 12], [23, 17], [11, 20], [28, 20], [33, 14], [18, 14], [25, 20]];
+  weedSpots.forEach(([x, y]) => { if (!objs[x + ',' + y] && tiles[y][x] === 'grass') addObj(x, y, 'weed'); });
+  const rockSpots = [[16, 6], [22, 20], [35, 16], [13, 23]];
+  rockSpots.forEach(([x, y]) => { if (!objs[x + ',' + y] && tiles[y][x] === 'grass') addObj(x, y, 'rock'); });
 
   // NPC 艾米
-  const amy = { x: 31 * T, y: 6 * T, dir: 0, frame: 0, t: 0, tx: 31 * T, ty: 6 * T, wait: 2 };
+  const amy = { x: 31 * T, y: 7 * T, dir: 0, frame: 0, t: 0, tx: 31 * T, ty: 7 * T, wait: 2 };
+
+  /* ---------------- 联机同步 ---------------- */
+  function netSend(op) { if (window.Net && Net.online) Net.send(op); }
+  function snapOp() { return { t: 'snap', farm: S.farm, removed: S.removed, day: S.day, hour: S.hour, min: S.min }; }
+  function applyOp(op, fromId) {
+    switch (op.t) {
+      case 'till': if (!S.farm[op.key]) S.farm[op.key] = { watered: false, crop: null }; break;
+      case 'plant': { const p = S.farm[op.key]; if (p && !p.crop) p.crop = { type: op.crop, age: 0, wet: p.watered }; break; }
+      case 'water': { const p = S.farm[op.key]; if (p) { p.watered = true; if (p.crop) p.crop.wet = true; } break; }
+      case 'harvest': case 'clearcrop': { const p = S.farm[op.key]; if (p) p.crop = null; break; }
+      case 'remove': if (objs[op.key]) { delete objs[op.key]; S.removed.push(op.key); } break;
+      case 'chop': { const o = objs[op.key]; if (o) o.hp = op.hp; break; }
+      case 'time': if (!Net.isHost) { S.day = op.day; S.hour = op.hour; S.min = op.min; } break;
+      case 'snap':
+        if (!Net.isHost) {
+          S.farm = op.farm; S.removed = op.removed || [];
+          S.removed.forEach(k => { if (objs[k]) delete objs[k]; });
+          S.day = op.day; S.hour = op.hour; S.min = op.min;
+          renderHUD();
+        }
+        break;
+      case 'sleepreq': if (Net.isHost) { toast('🛏 伙伴想睡觉了'); goSleep(false); } break;
+      case 'newday': if (!Net.isHost) morningGuest(op); break;
+      case 'joined': if (Net.isHost) { Net.sendTo(fromId, snapOp()); toast('👋 有伙伴加入农场！'); updateNetChip(); } break;
+    }
+  }
+  function morningGuest(op) {
+    if (S.sleeping) return;
+    S.sleeping = true;
+    Audio2.sfx('sleep');
+    const fade = document.getElementById('fade');
+    fade.style.opacity = 1;
+    fade.querySelector('span').textContent = '新的一天……';
+    setTimeout(() => {
+      S.energy = S.maxEnergy;
+      S.px = 5 * T + 16; S.py = 8 * T; S.dir = 0;
+      renderHUD();
+      toast(`☀️ 第 ${op.day} 天开始了`);
+      Audio2.sfx('morning');
+      setTimeout(() => { fade.style.opacity = 0; S.sleeping = false; }, 700);
+    }, 900);
+  }
+  function updateNetChip() {
+    const chip = document.getElementById('net-chip');
+    if (!chip) return;
+    if (window.Net && Net.active) {
+      chip.style.display = '';
+      chip.innerHTML = `🌐 房间 <b>${Net.room}</b> · ${Net.count} 人`;
+    } else chip.style.display = 'none';
+  }
+  if (window.Net) {
+    Net.onOp = (op, id) => applyOp(op, id);
+    Net.onStatus = (msg, ok) => { toast((ok ? '🌐 ' : '⚠️ ') + msg); updateNetChip(); };
+  }
 
   /* ---------------- 存档 ---------------- */
-  const SAVE_KEY = 'star-dream-valley-save';
+  const SAVE_KEY = 'star-dream-valley-save-v2';
   function save() {
-    const data = { money: S.money, day: S.day, energy: S.energy, water: S.water,
-      inv: S.inv, farm: S.farm, removed: S.removed };
-    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      money: S.money, day: S.day, energy: S.energy, water: S.water,
+      inv: S.inv, farm: S.farm, removed: S.removed,
+    }));
   }
   function load() {
     try {
@@ -138,12 +188,11 @@
   window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
   cvs.addEventListener('click', e => {
     if (!S.started || anyPanelOpen()) return;
-    // 点击瓦片：相邻则朝向并行动
     const r = cvs.getBoundingClientRect();
     const wx = (e.clientX - r.left) / (r.width / VW) + cam.x;
     const wy = (e.clientY - r.top) / (r.height / VH) + cam.y;
     const tx = (wx / T) | 0, ty = (wy / T) | 0;
-    const ptx = (S.px / T) | 0, pty = ((S.py - 4) / T) | 0;
+    const ptx = (S.px / T) | 0, pty = ((S.py - 8) / T) | 0;
     const dx = tx - ptx, dy = ty - pty;
     if (Math.abs(dx) + Math.abs(dy) <= 1 && Math.abs(dx) + Math.abs(dy) > 0) {
       S.dir = dy > 0 ? 0 : dy < 0 ? 1 : dx < 0 ? 2 : 3;
@@ -158,11 +207,10 @@
 
   /* ---------------- 行动（交互 / 用工具） ---------------- */
   function facingTile() {
-    const tx = (S.px / T) | 0, ty = ((S.py - 4) / T) | 0;
+    const tx = (S.px / T) | 0, ty = ((S.py - 8) / T) | 0;
     const d = [[0, 1], [0, -1], [-1, 0], [1, 0]][S.dir];
-    return { x: tx + d[0], y: ty + d[1], sx: tx, sy: ty };
+    return { x: tx + d[0], y: ty + d[1] };
   }
-  // 取某格上的物件（树占 2x2，需回溯锚点）
   function objAt(x, y) {
     const o = objs[x + ',' + y];
     if (o) return o;
@@ -177,14 +225,15 @@
     const f = facingTile();
     const key = f.x + ',' + f.y;
     const o = objAt(f.x, f.y);
-    // NPC 优先
     if (Math.hypot(amy.x - S.px, amy.y - S.py) < T * 1.8) { talkAmy(); return; }
     if (o) {
-      if (o.type === 'door') { goSleep(false); return; }
+      if (o.type === 'door') {
+        if (window.Net && Net.online && !Net.isHost) { netSend({ t: 'sleepreq' }); toast('🛏 已喊房主一起睡觉…'); return; }
+        goSleep(false); return;
+      }
       if (o.type === 'bin') { sellAll(); return; }
       if (o.type === 'stall') { openShop(); return; }
     }
-    // 成熟作物直接收
     const plot = S.farm[key];
     if (plot && plot.crop && plot.crop.age >= CROPS[plot.crop.type].days) { harvest(key, plot); return; }
     useTool(f, key, o);
@@ -197,18 +246,19 @@
     const tool = TOOLS[S.tool];
     const tile = (tiles[f.y] || [])[f.x] || '';
     const plot = S.farm[key];
-    if (tool.crop) { // 种种子
+    if (tool.crop) {
       if (S.inv[tool.id] <= 0) { toast('种子不够了，去找艾米买'); Audio2.sfx('error'); return; }
       if (!plot || plot.crop) { toast('要先用锄头开垦土地'); Audio2.sfx('error'); return; }
       plot.crop = { type: tool.crop, age: 0, wet: plot.watered };
+      netSend({ t: 'plant', key, crop: tool.crop });
       S.inv[tool.id]--; Audio2.sfx('plant'); renderHUD(); return;
     }
     switch (tool.id) {
       case 'hoe':
-        if (o || plot || !tile.startsWith('grass') && tile !== 'path') { Audio2.sfx('error'); return; }
-        if (tile === 'path') { Audio2.sfx('error'); return; }
+        if (o || plot || tile !== 'grass') { Audio2.sfx('error'); return; }
         if (!needEnergy(2)) return;
         S.farm[key] = { watered: false, crop: null };
+        netSend({ t: 'till', key });
         Audio2.sfx('hoe'); break;
       case 'can':
         if (tile === 'water') { S.water = S.maxWater; toast('💧 水壶装满了'); Audio2.sfx('water'); renderHUD(); return; }
@@ -217,14 +267,16 @@
         if (!needEnergy(1)) return;
         S.water--; plot.watered = true;
         if (plot.crop) plot.crop.wet = true;
+        netSend({ t: 'water', key });
         Audio2.sfx('water'); break;
       case 'scythe':
         if (o && o.type === 'weed') {
           if (!needEnergy(1)) return;
           delete objs[o.x + ',' + o.y]; S.removed.push(o.x + ',' + o.y);
+          netSend({ t: 'remove', key: o.x + ',' + o.y });
           S.inv.fiber++; toast('+1 纤维'); Audio2.sfx('scythe');
-        } else if (plot && plot.crop) { // 铲掉作物
-          plot.crop = null; Audio2.sfx('scythe');
+        } else if (plot && plot.crop) {
+          plot.crop = null; netSend({ t: 'clearcrop', key }); Audio2.sfx('scythe');
         } else Audio2.sfx('scythe');
         break;
       case 'axe':
@@ -233,8 +285,9 @@
           o.hp--; Audio2.sfx('chop'); shake = 6;
           if (o.hp <= 0) {
             delete objs[o.x + ',' + o.y]; S.removed.push(o.x + ',' + o.y);
+            netSend({ t: 'remove', key: o.x + ',' + o.y });
             S.inv.wood += 4; toast('🌲 +4 木材'); Audio2.sfx('harvest');
-          }
+          } else netSend({ t: 'chop', key: o.x + ',' + o.y, hp: o.hp });
         } else Audio2.sfx('error');
         break;
     }
@@ -246,6 +299,7 @@
     toast(`🎉 收获了 ${c.name}！`);
     Audio2.sfx('harvest');
     plot.crop = null;
+    netSend({ t: 'harvest', key });
     renderHUD();
   }
   function sellAll() {
@@ -266,7 +320,7 @@
       { label: '🛒 买种子', fn: () => { closePanels(); openShop(); } },
       { label: '👋 再见', fn: closePanels },
     ]);
-    Audio2.speak(line, 1.35, 1.05);
+    Audio2.sfx('talk');
   }
   function updateAmy(dt) {
     amy.t += dt;
@@ -275,23 +329,31 @@
     if (Math.abs(dx) + Math.abs(dy) < 2) {
       amy.wait = 1.5 + Math.random() * 3;
       const nx = (28 + Math.random() * 7) | 0, ny = (6 + Math.random() * 4) | 0;
-      if (!objs[nx + ',' + ny] && tiles[ny][nx] !== 'water') { amy.tx = nx * T + 8; amy.ty = ny * T + 12; }
+      if (!objs[nx + ',' + ny] && tiles[ny][nx] !== 'water') { amy.tx = nx * T + 16; amy.ty = ny * T + 24; }
       return;
     }
-    const sp = 28 * dt;
+    const sp = 56 * dt;
     if (Math.abs(dx) > Math.abs(dy)) { amy.x += Math.sign(dx) * Math.min(sp, Math.abs(dx)); amy.dir = dx < 0 ? 2 : 3; }
     else { amy.y += Math.sign(dy) * Math.min(sp, Math.abs(dy)); amy.dir = dy < 0 ? 1 : 0; }
-    amy.frame = ((amy.t * 6) | 0) % 2 + 1;
+    amy.frame = ((amy.t * 8) | 0) % 8 + 1;
   }
 
   /* ---------------- 昼夜 / 睡觉 ---------------- */
-  let timeAcc = 0;
+  let timeAcc = 0, timeBcast = 0;
   function updateTime(dt) {
-    timeAcc += dt;
-    while (timeAcc > 0.25) {   // 0.25 秒 = 游戏 1 分钟
-      timeAcc -= 0.25; S.min++;
-      if (S.min >= 60) { S.min = 0; S.hour++; renderHUD(); }
-      if (S.hour >= 26) goSleep(true);
+    const authority = !window.Net || !Net.online || Net.isHost;
+    if (authority) {
+      timeAcc += dt;
+      while (timeAcc > 0.25) {
+        timeAcc -= 0.25; S.min++;
+        if (S.min >= 60) { S.min = 0; S.hour++; renderHUD(); }
+        if (S.hour >= 26) goSleep(true);
+      }
+      timeBcast += dt;
+      if (timeBcast > 2 && window.Net && Net.online) {
+        timeBcast = 0;
+        netSend({ t: 'time', day: S.day, hour: S.hour, min: S.min });
+      }
     }
     Audio2.playBGM(S.hour >= 18 || S.hour < 6 ? 'night' : 'day');
   }
@@ -303,7 +365,6 @@
     fade.style.opacity = 1;
     fade.querySelector('span').textContent = passOut ? '你累倒了……' : '晚安，星梦谷。';
     setTimeout(() => {
-      // 结算夜晚：浇过水的作物长一天
       for (const k of Object.keys(S.farm)) {
         const p = S.farm[k];
         if (p.crop && p.crop.wet) p.crop.age++;
@@ -312,8 +373,9 @@
       }
       S.day++; S.hour = 6; S.min = 0;
       S.energy = passOut ? (S.maxEnergy * 0.6) | 0 : S.maxEnergy;
-      S.px = 5 * T + 8; S.py = 7 * T; S.dir = 0;
+      S.px = 5 * T + 16; S.py = 8 * T; S.dir = 0;
       save();
+      if (window.Net && Net.online && Net.isHost) { Net.send({ t: 'newday', day: S.day }); Net.send(snapOp()); }
       renderHUD();
       toast(`☀️ 第 ${S.day} 天开始了（已自动存档）`);
       Audio2.sfx('morning');
@@ -330,12 +392,8 @@
     const o = objs[x + ',' + y];
     if (!o) return false;
     if (o.type === 'weed') return false;
-    if (o.type === 'tree') { // 树占 2x2，都算实心
-      return true;
-    }
     return true;
   }
-  // 树是 2x2 锚点存储：额外检查左/上相邻锚点
   function solid(wx, wy) {
     if (solidAt(wx, wy)) return true;
     const x = (wx / T) | 0, y = (wy / T) | 0;
@@ -354,65 +412,82 @@
     if (keys['d'] || keys['arrowright']) vx = 1;
     if (vx || vy) {
       S.dir = vy > 0 ? 0 : vy < 0 ? 1 : vx < 0 ? 2 : 3;
-      const sp = 72 * dt, len = Math.hypot(vx, vy);
+      const sp = 150 * dt, len = Math.hypot(vx, vy);
       const nx = S.px + vx / len * sp, ny = S.py + vy / len * sp;
-      // 脚底碰撞盒：宽 8 高 4
-      if (!solid(nx - 4, S.py - 2) && !solid(nx + 4, S.py - 2) && !solid(nx - 4, S.py + 2) && !solid(nx + 4, S.py + 2)) S.px = nx;
-      if (!solid(S.px - 4, ny - 2) && !solid(S.px + 4, ny - 2) && !solid(S.px - 4, ny + 2) && !solid(S.px + 4, ny + 2)) S.py = ny;
+      if (!solid(nx - 9, S.py - 4) && !solid(nx + 9, S.py - 4) && !solid(nx - 9, S.py + 4) && !solid(nx + 9, S.py + 4)) S.px = nx;
+      if (!solid(S.px - 9, ny - 4) && !solid(S.px + 9, ny - 4) && !solid(S.px - 9, ny + 4) && !solid(S.px + 9, ny + 4)) S.py = ny;
       walkT += dt;
       stepT += dt;
-      if (stepT > 0.28) { stepT = 0; Audio2.sfx('step'); }
+      if (stepT > 0.3) { stepT = 0; Audio2.sfx('step'); }
     } else walkT = 0;
   }
 
   /* ---------------- 渲染 ---------------- */
   const cam = { x: 0, y: 0 };
   let animT = 0;
+  function sameTile(x, y, t) {
+    if (x < 0 || y < 0 || x >= MW || y >= MH) return true;
+    return tiles[y][x] === t;
+  }
+  function samePlot(x, y) { return !!S.farm[x + ',' + y]; }
+
   function draw() {
-    // 相机
     cam.x = Math.max(0, Math.min(MW * T - VW, S.px - VW / 2));
     cam.y = Math.max(0, Math.min(MH * T - VH, S.py - VH / 2));
-    if (shake > 0) { cam.x += (Math.random() - 0.5) * 3; cam.y += (Math.random() - 0.5) * 3; shake--; }
-    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+    if (shake > 0) { cam.x += (Math.random() - 0.5) * 4; cam.y += (Math.random() - 0.5) * 4; shake--; }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, VW, VH);
     const x0 = (cam.x / T) | 0, y0 = (cam.y / T) | 0;
-    const wf = ((animT * 2) | 0) % 2;
-    // 地面
     for (let y = y0; y <= y0 + VH / T + 1 && y < MH; y++)
       for (let x = x0; x <= x0 + VW / T + 1 && x < MW; x++) {
-        let t = tiles[y][x];
-        if (t === 'water') t = 'water' + wf;
-        ctx.drawImage(Sprites.get(t), x * T - cam.x | 0, y * T - cam.y | 0);
+        const dx = (x * T - cam.x) | 0, dy = (y * T - cam.y) | 0;
+        // 草地打底（3 变体交错）
+        Assets.draw(ctx, 'grass' + ((x * 7 + y * 13) % 3), dx, dy);
+        const t = tiles[y][x];
+        if (t === 'water') {
+          const r = Assets.blobRect(sameTile(x, y - 1, 'water'), sameTile(x, y + 1, 'water'), sameTile(x - 1, y, 'water'), sameTile(x + 1, y, 'water'));
+          Assets.drawRect(ctx, 'watergrass', r, dx, dy);
+        } else if (t === 'path') {
+          const r = Assets.blobRect(sameTile(x, y - 1, 'path'), sameTile(x, y + 1, 'path'), sameTile(x - 1, y, 'path'), sameTile(x + 1, y, 'path'));
+          Assets.drawRect(ctx, 'dirt', r, dx, dy);
+        }
         const plot = S.farm[x + ',' + y];
         if (plot) {
-          ctx.drawImage(Sprites.get(plot.watered ? 'watered' : 'tilled'), x * T - cam.x | 0, y * T - cam.y | 0);
-          if (plot.crop) {
-            const c = CROPS[plot.crop.type];
-            const stage = plot.crop.age <= 0 ? 0 : Math.min(3, Math.ceil(plot.crop.age / c.days * 3));
-            const sp = stage === 0 ? 'sprout' : ({ turnip: 'turnip', potato: 'potato', straw: 'straw', corn: 'corn', pump: 'pump' })[plot.crop.type] + stage;
-            ctx.drawImage(Sprites.get(sp), x * T - cam.x | 0, y * T - cam.y | 0);
-          }
+          const r = Assets.blobRect(samePlot(x, y - 1), samePlot(x, y + 1), samePlot(x - 1, y), samePlot(x + 1, y));
+          Assets.drawRect(ctx, 'plowed_soil', r, dx, dy);
+          if (plot.watered) { ctx.fillStyle = 'rgba(40,20,5,0.35)'; ctx.fillRect(dx, dy, T, T); }
         }
       }
-    // 高亮目标格
+    // 目标格高亮
     if (!anyPanelOpen() && !S.sleeping) {
       const f = facingTile();
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
-      ctx.strokeRect(f.x * T - cam.x + 0.5, f.y * T - cam.y + 0.5, T - 1, T - 1);
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2;
+      ctx.strokeRect(f.x * T - cam.x + 1, f.y * T - cam.y + 1, T - 2, T - 2);
     }
-    // 物件 + 人物按 y 排序绘制
+    // 作物 + 物件 + 人物按 y 排序
     const drawList = [];
+    for (const k of Object.keys(S.farm)) {
+      const p = S.farm[k];
+      if (!p.crop) continue;
+      const [x, y] = k.split(',').map(Number);
+      const c = CROPS[p.crop.type];
+      const stage = p.crop.age <= 0 ? 0 : Math.min(3, Math.ceil(p.crop.age / c.days * 3));
+      drawList.push({ y: y * T + T, fn: () => Assets.drawRect(ctx, 'crops', Assets.cropRect(p.crop.type, stage), x * T - cam.x, y * T - T - cam.y) });
+    }
     for (const k of Object.keys(objs)) {
       const o = objs[k];
       drawList.push({ y: o.y * T + (o.type === 'tree' ? 2 * T : T), fn: () => drawObj(o) });
     }
     drawList.push({ y: S.py, fn: drawPlayer });
     drawList.push({ y: amy.y, fn: drawAmy });
+    if (window.Net && Net.active)
+      for (const p of Object.values(Net.players))
+        drawList.push({ y: p.y, fn: () => drawRemote(p) });
     drawList.sort((a, b) => a.y - b.y).forEach(d => d.fn());
     // 昼夜色调
     const h = S.hour + S.min / 60;
     let tint = 0;
-    if (h >= 17 && h < 19) { // 黄昏
+    if (h >= 17 && h < 19) {
       const k = (h - 17) / 2;
       ctx.fillStyle = `rgba(255,140,50,${0.18 * k})`; ctx.fillRect(0, 0, VW, VH);
       tint = k * 0.25;
@@ -424,38 +499,53 @@
   function drawObj(o) {
     const x = o.x * T - cam.x, y = o.y * T - cam.y;
     switch (o.type) {
-      case 'tree': ctx.drawImage(Sprites.get('tree'), x, y); break;
-      case 'rock': ctx.drawImage(Sprites.get('rock'), x, y); break;
-      case 'weed': ctx.drawImage(Sprites.get('weed'), x, y); break;
-      case 'bin': ctx.drawImage(Sprites.get('bin'), x, y); break;
+      case 'tree': Assets.draw(ctx, 'tree', x, y); break;
+      case 'rock': Assets.draw(ctx, 'rock', x, y); break;
+      case 'weed': Assets.draw(ctx, 'weed', x, y); break;
+      case 'bin': Assets.draw(ctx, 'bin', x, y); break;
       case 'house': case 'door':
-        if (o.x === 3 && o.y === 2) ctx.drawImage(Sprites.get('house'), x, y);
+        if (o.x === 3 && o.y === 3) {
+          Assets.draw(ctx, 'house', 3 * T + 1 - cam.x, 7 * T - 204 - cam.y);
+          // 门廊下堆两个木箱，柴火棚的感觉
+          Assets.draw(ctx, 'bin', 6 * T + 2 - cam.x, 6 * T - 6 - cam.y);
+          Assets.draw(ctx, 'bin', 6 * T + 10 - cam.x, 6 * T + 12 - cam.y);
+        }
         break;
       case 'stall':
-        if (o.x === 30 && o.y === 3) ctx.drawImage(Sprites.get('stall'), x, y);
+        if (o.x === 30 && o.y === 3) Assets.draw(ctx, 'stall', 30 * T - cam.x, 5 * T - 144 - cam.y);
         break;
     }
   }
+  function walkFrame(t) { return ((t * 12) | 0) % 8 + 1; }
   function drawPlayer() {
-    const f = walkT > 0 ? ((walkT * 7) | 0) % 2 + 1 : 0;
-    ctx.drawImage(Sprites.get(`player_${S.dir}_${f}`), (S.px - 8 - cam.x) | 0, (S.py - 22 - cam.y) | 0);
+    const f = walkT > 0 ? walkFrame(walkT) : 0;
+    Assets.drawChar(ctx, 'player', S.dir, f, (S.px - 32 - cam.x) | 0, (S.py - 60 - cam.y) | 0);
   }
   function drawAmy() {
-    ctx.drawImage(Sprites.get(`amy_${amy.dir}_${amy.frame}`), (amy.x - 8 - cam.x) | 0, (amy.y - 22 - cam.y) | 0);
-    // 头顶名牌
-    ctx.font = '5px monospace'; ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillText('艾米', amy.x - 6 - cam.x, amy.y - 24 - cam.y);
+    Assets.drawChar(ctx, 'amy', amy.dir, amy.frame, (amy.x - 32 - cam.x) | 0, (amy.y - 60 - cam.y) | 0);
+    ctx.font = '11px monospace'; ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillText('艾米', amy.x - 12 - cam.x, amy.y - 62 - cam.y);
+  }
+  function drawRemote(p) {
+    Assets.drawChar(ctx, 'player', p.dir, p.frame, (p.x - 32 - cam.x) | 0, (p.y - 60 - cam.y) | 0);
+    ctx.font = '11px monospace'; ctx.fillStyle = 'rgba(170,215,255,0.95)';
+    ctx.fillText(p.name || '伙伴', p.x - 12 - cam.x, p.y - 64 - cam.y);
   }
 
   /* ---------------- DOM UI ---------------- */
   const $ = id => document.getElementById(id);
   function renderHUD() {
-    $('money').textContent = S.money;
+    $('money').textContent = S.money.toLocaleString();
     $('date').textContent = `春 · 第 ${S.day} 天`;
     const hh = ((S.hour % 24) + '').padStart(2, '0'), mm = ((S.min / 10 | 0) * 10 + '').padStart(2, '0');
     $('clock').textContent = `${hh}:${mm}`;
+    const h = S.hour;
+    $('phase').textContent = (h >= 6 && h < 17) ? '☀️' : (h >= 17 && h < 19) ? '🌇' : '🌙';
     $('energy-fill').style.width = (S.energy / S.maxEnergy * 100) + '%';
-    $('water-txt').textContent = `💧${S.water}`;
+    $('energy-num').textContent = S.energy | 0;
+    $('water-fill').style.width = (S.water / S.maxWater * 100) + '%';
+    $('water-num').textContent = S.water;
+    updateNetChip();
     renderToolbar(); renderInv();
   }
   function renderToolbar() {
@@ -535,6 +625,26 @@
   /* ---------------- 启动 ---------------- */
   $('btn-new').onclick = () => start(false);
   if (hasSave) { $('btn-continue').style.display = ''; $('btn-continue').onclick = () => start(true); }
+  $('btn-net').onclick = () => { const b = $('net-box'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
+  $('btn-host').onclick = () => {
+    if (!window.Peer) { alert('联机组件加载失败，请检查网络后刷新'); return; }
+    const name = ($('net-name').value || '房主').slice(0, 8);
+    start(hasSave);
+    Net.create(name, code => {
+      toast(`🌐 房间代码：${code}（发给朋友，他在标题页点联机→输入即可加入）`);
+      updateNetChip();
+    });
+  };
+  $('btn-join').onclick = () => {
+    if (!window.Peer) { alert('联机组件加载失败，请检查网络后刷新'); return; }
+    const code = $('net-code').value.trim();
+    if (!code) { alert('先输入房间代码'); return; }
+    const name = ($('net-name').value || '伙伴').slice(0, 8);
+    Net.join(code, name, ok => {
+      if (ok) { start(false); updateNetChip(); }
+      else alert('连不上这个房间，检查代码或稍后再试');
+    });
+  };
   function start(cont) {
     Audio2.ensure();
     if (cont) load();
@@ -543,8 +653,7 @@
     S.started = true;
     renderHUD();
     Audio2.playBGM('day');
-    Audio2.speak(cont ? '欢迎回来，星梦谷的一天开始了！' : '欢迎来到星梦谷！用锄头开垦土地，种下第一颗种子吧！', 1.2, 1.05);
-    toast('按 H 查看操作说明');
+    toast(cont ? '👋 欢迎回来！按 H 查看操作说明' : '🌱 用锄头开垦土地，种下第一颗种子吧！按 H 查看操作说明');
   }
   document.querySelectorAll('.close-btn').forEach(b => b.onclick = closePanels);
 
@@ -558,12 +667,14 @@
       updatePlayer(dt);
       updateAmy(dt);
       updateTime(dt);
-      if (((animT * 2) | 0) !== (((animT - dt) * 2) | 0)) renderHUD(); // 时钟等低频刷新
+      if (((animT * 2) | 0) !== (((animT - dt) * 2) | 0)) renderHUD();
     }
+    if (S.started && window.Net && Net.online)
+      Net.tickPos(dt, S.px, S.py, S.dir, walkT > 0 ? walkFrame(walkT) : 0);
     if (S.started) draw();
     requestAnimationFrame(loop);
   }
   renderToolbar();
-  requestAnimationFrame(loop);
+  Assets.ready(() => requestAnimationFrame(loop));
   window.DEBUG = { S, objs, amy, cam };
 })();

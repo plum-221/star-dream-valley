@@ -21,12 +21,27 @@
     position:absolute; top:12px; left:12px; right:12px; display:flex; gap:10px;
     pointer-events:none; align-items:flex-start;
   }
-  .hud-card {
-    background:rgba(40,26,12,.85); border:2px solid var(--wood); border-radius:8px;
-    color:var(--cream); padding:6px 12px; font-size:14px; display:flex; align-items:center; gap:6px;
+  .hud-panel {
+    background:linear-gradient(180deg,rgba(74,48,22,.94),rgba(46,29,12,.94));
+    border:2px solid #c99b6a; outline:2px solid rgba(0,0,0,.35);
+    border-radius:12px; color:var(--cream); padding:8px 14px;
+    box-shadow:0 3px 8px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.12);
+    font-size:14px;
   }
-  #energy-bar { width:110px; height:10px; background:#3a2a16; border-radius:5px; overflow:hidden; }
-  #energy-fill { height:100%; width:100%; background:linear-gradient(90deg,#ffd54a,#ff9838); transition:width .2s; }
+  #hud-left { text-align:center; min-width:120px; }
+  .hud-date { font-size:13px; letter-spacing:1px; display:flex; gap:6px; justify-content:center; align-items:center; }
+  .hud-clock { font-family:Consolas,monospace; font-size:24px; font-weight:bold; color:#ffd76e; text-shadow:0 2px 2px rgba(0,0,0,.5); line-height:1.2; }
+  #hud-right { display:flex; flex-direction:column; gap:5px; min-width:190px; }
+  .meter { display:flex; align-items:center; gap:6px; }
+  .mlabel { width:18px; text-align:center; }
+  .mbar { flex:1; height:12px; background:#241708; border-radius:6px; overflow:hidden; border:1px solid rgba(0,0,0,.5); box-shadow:inset 0 1px 3px rgba(0,0,0,.6); }
+  .mbar div { height:100%; width:100%; background:linear-gradient(180deg,#ffe27a,#ff9838); transition:width .25s; border-radius:6px; }
+  .mbar.water div { background:linear-gradient(180deg,#8fd0ff,#3d7fd6); }
+  .mnum { width:32px; text-align:right; font-family:Consolas,monospace; font-size:13px; color:#f0e3c8; }
+  .money-row { text-align:right; font-size:15px; }
+  .money-row b { color:#ffd76e; font-family:Consolas,monospace; font-size:17px; text-shadow:0 1px 2px rgba(0,0,0,.5); }
+  #net-chip { font-size:13px; align-self:flex-start; }
+  #net-chip b { color:#8fd0ff; letter-spacing:2px; }
   .spacer { flex:1; }
   /* ---------- 工具栏 ---------- */
   #toolbar-wrap { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); text-align:center; pointer-events:none; }
@@ -92,7 +107,7 @@
   #title-screen {
     position:absolute; inset:6px; border-radius:4px; z-index:10; transition:opacity .6s;
     background:linear-gradient(180deg,#8ec9e8 0%,#bfe3a8 55%,#4f9e3f 55.2%,#3d7d31 100%);
-    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
   }
   #title-screen h1 {
     font-size:52px; color:#fff; letter-spacing:8px;
@@ -102,6 +117,19 @@
   #title-screen button { font-size:18px; padding:10px 36px; box-shadow:0 4px 0 var(--wood-d); }
   #title-screen button:active { transform:translateY(3px); box-shadow:0 1px 0 var(--wood-d); }
   #title-screen .credit { position:absolute; bottom:14px; color:rgba(255,255,255,.85); font-size:12px; text-shadow:0 1px 2px rgba(0,0,0,.4); }
+  #net-box {
+    background:rgba(40,26,12,.92); border:2px solid var(--wood); border-radius:12px;
+    padding:14px 18px; display:flex; flex-direction:column; gap:10px; align-items:center;
+  }
+  #net-box input {
+    background:#f5efe0; border:2px solid var(--wood-d); border-radius:6px;
+    padding:6px 10px; font-size:14px; font-family:inherit; width:150px; text-align:center;
+  }
+  #net-box .net-row { display:flex; gap:8px; align-items:center; }
+  #net-box .net-row input { width:96px; text-transform:uppercase; letter-spacing:2px; }
+  #net-box .net-or { color:#c9b088; font-size:13px; }
+  #net-box button { font-size:14px !important; padding:6px 14px !important; box-shadow:none !important; }
+  #net-box .net-tip { color:#c9b088; font-size:12px; max-width:340px; text-align:center; line-height:1.5; }
   #title-sun { position:absolute; top:36px; right:70px; width:64px; height:64px; border-radius:50%;
     background:radial-gradient(circle,#fff7c0,#ffd54a 70%); box-shadow:0 0 40px #ffd54a; }
 </style>
@@ -112,11 +140,17 @@
 
   <!-- HUD -->
   <div id="hud-top">
-    <div class="hud-card">📅 <span id="date">春 · 第 1 天</span></div>
-    <div class="hud-card">🕐 <span id="clock">06:00</span></div>
+    <div class="hud-panel" id="hud-left">
+      <div class="hud-date"><span id="phase">☀️</span><span id="date">春 · 第 1 天</span></div>
+      <div class="hud-clock" id="clock">06:00</div>
+    </div>
+    <div class="hud-panel" id="net-chip" style="display:none"></div>
     <div class="spacer"></div>
-    <div class="hud-card">⚡ <div id="energy-bar"><div id="energy-fill"></div></div> <span id="water-txt">💧20</span></div>
-    <div class="hud-card">🪙 <span id="money">500</span></div>
+    <div class="hud-panel" id="hud-right">
+      <div class="meter"><span class="mlabel">⚡</span><div class="mbar"><div id="energy-fill"></div></div><span class="mnum" id="energy-num">100</span></div>
+      <div class="meter"><span class="mlabel">💧</span><div class="mbar water"><div id="water-fill"></div></div><span class="mnum" id="water-num">20</span></div>
+      <div class="money-row">🪙 <b id="money">500</b></div>
+    </div>
   </div>
 
   <div id="toast"></div>
@@ -157,6 +191,7 @@
       <li>🌱 玩法：锄头开垦 → 播种 → 每天浇水 → 成熟收获 → 出货箱卖钱 → 找艾米买更贵的种子</li>
       <li>💧 水壶没水了去池塘边按 E 装水；🌲 斧头砍树得木材；🌿 镰刀割草得纤维</li>
       <li>🛏️ 走到家门口按 E 睡觉进入第二天（自动存档）；凌晨 2 点会累倒哦</li>
+      <li>🌐 联机：标题页「联机游玩」创建房间得 5 位代码，朋友输入代码即可进你的农场一起玩</li>
     </ul>
   </div>
 
@@ -170,12 +205,26 @@
     <div class="sub">STAR DREAM VALLEY · 一个致敬星露谷的网页农场小游戏</div>
     <button id="btn-new">🌱 新的开始</button>
     <button id="btn-continue" style="display:none">📂 继续游戏</button>
-    <div class="credit">素材·音乐·音效·语音 全部由代码实时生成 · 键盘操作 · Claude 制作</div>
+    <button id="btn-net">🌐 联机游玩</button>
+    <div id="net-box" style="display:none">
+      <input id="net-name" maxlength="8" placeholder="你的名字（可不填）">
+      <div class="net-row">
+        <button id="btn-host">🏠 创建房间</button>
+        <span class="net-or">或</span>
+        <input id="net-code" maxlength="5" placeholder="房间代码">
+        <button id="btn-join">🚪 加入</button>
+      </div>
+      <div class="net-tip">创建后把 5 位代码发给朋友；双方都在线即可同耕一块农场（点对点直连）</div>
+    </div>
+    <div class="credit">美术：LPC 开源社区（CC-BY-SA/GPL）· 音乐：OpenGameArt（CC-BY/CC0）· 详见 CREDITS · Claude 制作</div>
   </div>
 </div>
 
-<script src="js/sprites.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/game.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="js/sprites.js?v=3"></script>
+<script src="js/assets.js?v=3"></script>
+<script src="js/audio.js?v=3"></script>
+<script src="js/net.js?v=7"></script>
+<script src="js/game.js?v=3"></script>
 </body>
 </html>
